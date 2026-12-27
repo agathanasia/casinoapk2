@@ -38,19 +38,18 @@ for (const name of ['AppTheme.NoActionBar', 'AppTheme.NoActionBarLaunch']) {
   const esc = name.replace(/\./g, '\\.');
   const re = new RegExp('(<style name="' + esc + '"[^>]*>)([\\s\\S]*?)(</style>)');
   st = st.replace(re, (m, open, body, close) =>
-    body.includes('statusBarColor') ? m : open + body + barItems + '    ' + close);
+    body.includes('statusBarColor') ? m : open + body + '\n' + barItems + '    ' + close);
 }
 write(stylesPath, st);
 log('Стили: system bars');
 
-/* API 27+: cutout */
-const v27dir = A('app/src/main/res/values-v27');
-fs.mkdirSync(v27dir, { recursive: true });
-const v27file = path.join(v27dir, 'styles.xml');
-if (!fs.existsSync(v27file)) {
-  write(v27file, `<?xml version="1.0" encoding="utf-8"?>
+/* API 28+ (Android 9+): cutout */
+const v28dir = A('app/src/main/res/values-v28');
+fs.mkdirSync(v28dir, { recursive: true });
+const v28file = path.join(v28dir, 'styles.xml');
+write(v28file, `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme.NoActionBar" parent="AppTheme">
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
@@ -66,17 +65,16 @@ if (!fs.existsSync(v27file)) {
     </style>
 </resources>
 `);
-  log('Стили v27: cutout');
-}
+log('Стили v28: cutout');
 
-/* Версия из CI (внутри defaultConfig, безопасно) */
+/* Версия из CI */
 const bgPath = A('app/build.gradle');
 let bg = read(bgPath);
-bg = bg.replace(/versionCode \d+/,
+bg = bg.replace(/versionCode\s+\d+/,
   'versionCode (System.getenv("VERSION_CODE") ?: "1").toInteger()');
-bg = bg.replace(/versionName "[^"]*"/,
+bg = bg.replace(/versionName\s+"[^"]*"/,
   'versionName (System.getenv("VERSION_NAME") ?: "1.0")');
 write(bgPath, bg);
 log('Gradle: версия из CI');
 
-console.log('Готово: Android-проект пропатчен (без вмешательства в подпись).');
+console.log('Готово: Android-проект пропатчен.');
