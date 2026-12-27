@@ -1,0 +1,11 @@
+{
+  "appId": "app.aurum.arcade",
+  "appName": "Aurum Arcade",
+  "webDir": "www",
+  "backgroundColor": "#0B0906",
+  "server": { "androidScheme": "https" },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0B0906"
+  }
+}
