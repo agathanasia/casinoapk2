@@ -61,13 +61,16 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
-      - name: Patch Android (portrait / vibrate / safe-area / signing)
+      - name: Patch Android (portrait / vibrate / safe-area / version)
         run: node scripts/patch-android.mjs
 
       - name: Capacitor sync
         run: npx cap sync android
 
-      - name: Signing — keystore from secrets
+      - name: Pin SDK location (local.properties)
+        run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+      - name: Keystore — from secrets
         if: env.HAS_KEYSTORE == 'true'
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -77,13 +80,12 @@ jobs:
         run: |
           printf '%s' "$KS_B64" | base64 -d > android/app/aurum.keystore
           {
-            echo "storeFile=aurum.keystore"
-            echo "storePassword=$KS_PASS"
-            echo "keyAlias=$KS_ALIAS"
-            echo "keyPassword=$KS_KEYPASS"
-          } > android/keystore.properties
+            echo "KS_PASS=$KS_PASS"
+            echo "KS_ALIAS=$KS_ALIAS"
+            echo "KS_KEYPASS=$KS_KEYPASS"
+          } >> "$GITHUB_ENV"
 
-      - name: Signing — temporary CI keystore
+      - name: Keystore — temporary CI key
         if: env.HAS_KEYSTORE != 'true'
         run: |
           keytool -genkeypair -v -keystore android/app/aurum.keystore -alias aurum-ci \
@@ -91,23 +93,40 @@ jobs:
             -storepass aurum-ci-123 -keypass aurum-ci-123 \
             -dname "CN=Aurum Arcade CI, O=Aurum Arcade, C=RU"
           {
-            echo "storeFile=aurum.keystore"
-            echo "storePassword=aurum-ci-123"
-            echo "keyAlias=aurum-ci"
-            echo "keyPassword=aurum-ci-123"
-          } > android/keystore.properties
+            echo "KS_PASS=aurum-ci-123"
+            echo "KS_ALIAS=aurum-ci"
+            echo "KS_KEYPASS=aurum-ci-123"
+          } >> "$GITHUB_ENV"
 
-      - name: Build debug + release
+      - name: Build debug + unsigned release
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug assembleRelease
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain assembleDebug assembleRelease 2>&1 | tee ../gradle.log || {
+            echo "================ REAL CAUSE (what went wrong) ================"
+            sed -n '/What went wrong:/,/^\* Try:/p' ../gradle.log | head -n 60
+            echo "---------------- first Caused by ----------------"
+            grep -m 4 -A 4 "Caused by:" ../gradle.log || true
+            exit 1
+          }
 
-      - name: Collect APKs
+      - name: Align + sign release with apksigner
         run: |
+          BT="$ANDROID_HOME/build-tools/34.0.0"
           mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/aurum-arcade-debug.apk
-          cp android/app/build/outputs/apk/release/app-release.apk dist/aurum-arcade-release.apk
+          "$BT/zipalign" -f -p 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            dist/release-aligned.apk
+          "$BT/apksigner" sign \
+            --ks android/app/aurum.keystore \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KS_KEYPASS" \
+            --out dist/aurum-arcade-release.apk \
+            dist/release-aligned.apk
+          "$BT/apksigner" verify dist/aurum-arcade-release.apk
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -116,14 +135,12 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      - name: Upload CI keystore (сохраните для будущих сборок)
+      - name: Upload CI keystore (пароли: aurum-ci-123, алиас: aurum-ci)
         if: env.HAS_KEYSTORE != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ci-keystore
-          path: |
-            android/app/aurum.keystore
-            android/keystore.properties
+          path: android/app/aurum.keystore
 
       - name: Attach APKs to GitHub Release (тег v*)
         if: startsWith(github.ref, 'refs/tags/v')
