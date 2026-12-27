@@ -71,10 +71,8 @@ log('Стили v28: cutout');
 const bgPath = A('app/build.gradle');
 let bg = read(bgPath);
 bg = bg.replace(/versionCode\s+\d+/,
-  'versionCode (System.getenv("VERSION_CODE") ?: "1").toInteger()');
+  'versionCode = Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")');
 bg = bg.replace(/versionName\s+"[^"]*"/,
-  'versionName (System.getenv("VERSION_NAME") ?: "1.0")');
+  'versionName = (System.getenv("VERSION_NAME") ?: "1.0")');
 write(bgPath, bg);
 log('Gradle: версия из CI');
-
-console.log('Готово: Android-проект пропатчен.');
